@@ -215,6 +215,7 @@ impl MSAALine {
             mip_level_count: 1,
             sample_count,
             dimension: wgpu::TextureDimension::D2,
+            texture_binding_view_dimension: None,
             format: config.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             label: None,

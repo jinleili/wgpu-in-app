@@ -35,6 +35,7 @@ impl HDRImageView {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                texture_binding_view_dimension: None,
                 format: TextureFormat::Astc {
                     block: AstcBlock::B8x8,
                     channel: AstcChannel::Hdr,
