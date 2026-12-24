@@ -40,7 +40,7 @@ rustup target add aarch64-apple-ios-sim
 sh ./apple_lib_build.sh --release
 ```
 
-Then, Open `Apple/wgpu_in_App.xcodeproj` with Xcode and run on iPhone、iPad.
+Open `Apple/wgpu_in_App.xcodeproj` in Xcode. Set the `wgpu_phone` scheme’s Run configuration to `Release` to match the Rust library built above. Run the sample on an iPhone or iPad with iOS or iPadOS 15 or later.
 
 ### Build for visionOS Simulator
 
