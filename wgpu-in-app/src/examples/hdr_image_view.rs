@@ -1,5 +1,5 @@
 use super::Example;
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 use std::borrow::Cow;
 use wgpu::PrimitiveTopology;
 use wgpu::util::DeviceExt;
@@ -12,14 +12,14 @@ pub struct HDRImageView {
 }
 
 impl HDRImageView {
-    pub fn new(app_surface: &mut AppSurface) -> Self {
+    pub fn new(ctx: &mut IASDQContext) -> Self {
         let hdr_pixel_format = wgpu::TextureFormat::Rgba16Float;
         // let hdr_pixel_format = wgpu::TextureFormat::Rgb10a2Unorm;
 
-        app_surface.ctx.update_config_format(hdr_pixel_format);
+        ctx.update_config_format(hdr_pixel_format);
         log::info!("update_config_format: Rgba16Float");
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+        let device = &ctx.device;
+        let queue = &ctx.queue;
 
         let astc_data = &include_bytes!("../../assets/8x8.astc")[..];
         let size = wgpu::Extent3d {
@@ -153,14 +153,12 @@ impl HDRImageView {
 }
 
 impl Example for HDRImageView {
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
-        let frame_view = app_surface.get_current_frame_view(None);
-        if frame_view.is_none() {
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
+        let Some((frame, view)) = ctx.get_current_frame_view(None) else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {

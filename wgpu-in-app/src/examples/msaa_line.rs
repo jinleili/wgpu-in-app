@@ -10,7 +10,7 @@
 //! *   Vertices and Indices describe the two points that make up a line.
 
 use super::Example;
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 
 use core::iter;
 use std::borrow::Cow;
@@ -38,20 +38,17 @@ pub struct MSAALine {
 }
 
 impl MSAALine {
-    pub fn new(app_surface: &mut AppSurface) -> Self {
+    pub fn new(ctx: &mut IASDQContext) -> Self {
         // Only srgb format can show real MSAA effect on metal backend.
-        if app_surface.adapter.get_info().backend == wgpu::Backend::Metal {
-            let msaa_format = app_surface.config.format.add_srgb_suffix();
-            app_surface.ctx.update_config_format(msaa_format);
+        if ctx.adapter.get_info().backend == wgpu::Backend::Metal {
+            let msaa_format = ctx.config.format.add_srgb_suffix();
+            ctx.update_config_format(msaa_format);
         }
 
-        let config = &app_surface.config;
-        let device = &app_surface.device;
+        let config = &ctx.config;
+        let device = &ctx.device;
 
-        let sample_flags = app_surface
-            .adapter
-            .get_texture_format_features(config.format)
-            .flags;
+        let sample_flags = ctx.adapter.get_texture_format_features(config.format).flags;
         let sample_count = {
             if sample_flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X8) {
                 8
@@ -229,18 +226,15 @@ impl MSAALine {
 }
 
 impl Example for MSAALine {
-    fn resize(&mut self, app_surface: &AppSurface) {
-        self.config = app_surface.config.clone();
-        self.multisampled_framebuffer = Self::create_multisampled_framebuffer(
-            &app_surface.device,
-            &app_surface.config,
-            self.sample_count,
-        );
+    fn resize(&mut self, ctx: &IASDQContext) {
+        self.config = ctx.config.clone();
+        self.multisampled_framebuffer =
+            Self::create_multisampled_framebuffer(&ctx.device, &ctx.config, self.sample_count);
     }
 
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         if self.rebuild_bundle {
             self.bundle = Self::create_bundle(
                 device,
@@ -255,12 +249,11 @@ impl Example for MSAALine {
                 MSAALine::create_multisampled_framebuffer(device, &self.config, self.sample_count);
             self.rebuild_bundle = false;
         }
-        let frame_view =
-            app_surface.get_current_frame_view(Some(self.config.format.add_srgb_suffix()));
-        if frame_view.is_none() {
+        let Some((frame, view)) =
+            ctx.get_current_frame_view(Some(self.config.format.add_srgb_suffix()))
+        else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {

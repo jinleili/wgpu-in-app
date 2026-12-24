@@ -1,7 +1,7 @@
 //! copy from wgpu's example
 
 use super::Example;
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 use core::mem;
 use rand::{
     SeedableRng,
@@ -28,9 +28,9 @@ pub struct Boids {
 }
 
 impl Boids {
-    pub fn new(app_surface: &AppSurface) -> Self {
-        let config = &app_surface.config;
-        let device = &app_surface.device;
+    pub fn new(ctx: &IASDQContext) -> Self {
+        let config = &ctx.config;
+        let device = &ctx.device;
 
         let compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
@@ -233,14 +233,12 @@ impl Boids {
 }
 
 impl Example for Boids {
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
-        let frame_view = app_surface.get_current_frame_view(None);
-        if frame_view.is_none() {
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
+        let Some((frame, view)) = ctx.get_current_frame_view(None) else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
         {
             // create render pass descriptor and its color attachments
             let color_attachments = [Some(wgpu::RenderPassColorAttachment {

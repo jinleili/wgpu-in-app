@@ -52,7 +52,14 @@ Then, Open `Apple/wgpu_in_App.xcodeproj` with Xcode 15 Beta 2+ and run on vision
 
 ### About Rust and Swift Interaction
 
-`app-surface` retains the synchronous `AppSurface::new(IOSViewObj)` constructor. For asynchronous initialization with GPU creation errors returned to the caller, use `unsafe { AppSurface::try_new(view, metal_layer, physical_size, scale_factor, usage).await }`. Pass the UIKit view’s actual pixel dimensions, scale factor, and texture usage. Create and poll the initialization future on the main thread, use the resulting surface on the main thread, and keep the UIView and CAMetalLayer alive until the surface is released.
+On iOS and macOS with the `mac_catalyst` feature, both constructors require `unsafe` because Rust cannot verify the host's raw pointers.
+
+- Use `unsafe { AppSurface::new(ios_obj) }` to read the view's size and scale and initialize synchronously. Initialization failures cause a panic.
+- Use `unsafe { AppSurface::try_new(view, metal_layer, physical_size, scale_factor, usage).await }` to handle GPU initialization errors. Pass the actual pixel dimensions, scale factor, and texture usage.
+
+Create `AppSurface`, poll the initialization future, and access the UIView on the UIKit main thread. The host must keep the UIView and CAMetalLayer alive throughout initialization and until the `AppSurface` and all copies of its underlying surface handle are dropped. The `view` field is private. `AppSurface` is neither `Send` nor `Sync`. To render on another thread, move its GPU context (`ctx`) to that thread.
+
+In Swift, call `create_wgpu_canvas` on the main thread. You can call `enter_frame` and `change_example` on a background render queue. Serialize both operations for each canvas, for example by submitting them to the same serial dispatch queue. Synchronize any handoff between threads and avoid reentrant calls.
 
 [Passing Primitive Data Between Rust and iOS](https://bignerdranch.com/blog/building-an-ios-app-in-rust-part-2-passing-primitive-data-between-rust-and-ios/)
 

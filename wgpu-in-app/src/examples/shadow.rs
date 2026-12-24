@@ -1,10 +1,10 @@
 //! copy from wgpu's example
 
 use super::Example;
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 
 use core::{f32::consts, iter, mem, ops::Range};
-use std::{borrow::Cow, rc::Rc};
+use std::borrow::Cow;
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::{DeviceExt, align_to};
@@ -86,8 +86,8 @@ struct Entity {
     mx_world: glam::Mat4,
     rotation_speed: f32,
     color: wgpu::Color,
-    vertex_buf: Rc<wgpu::Buffer>,
-    index_buf: Rc<wgpu::Buffer>,
+    vertex_buf: wgpu::Buffer,
+    index_buf: wgpu::Buffer,
     index_format: wgpu::IndexFormat,
     index_count: usize,
     uniform_offset: wgpu::DynamicOffset,
@@ -212,11 +212,11 @@ impl Shadow {
         depth_texture.create_view(&wgpu::TextureViewDescriptor::default())
     }
 
-    pub fn new(app_surface: &AppSurface) -> Self {
-        let config = &app_surface.config;
-        let device = &app_surface.device;
+    pub fn new(ctx: &IASDQContext) -> Self {
+        let config = &ctx.config;
+        let device = &ctx.device;
 
-        let supports_storage_resources = app_surface
+        let supports_storage_resources = ctx
             .adapter
             .get_downlevel_capabilities()
             .flags
@@ -226,21 +226,17 @@ impl Shadow {
         // Create the vertex and index buffers
         let vertex_size = mem::size_of::<Vertex>();
         let (cube_vertex_data, cube_index_data) = create_cube();
-        let cube_vertex_buf = Rc::new(device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Cubes Vertex Buffer"),
-                contents: bytemuck::cast_slice(&cube_vertex_data),
-                usage: wgpu::BufferUsages::VERTEX,
-            },
-        ));
+        let cube_vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Cubes Vertex Buffer"),
+            contents: bytemuck::cast_slice(&cube_vertex_data),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
 
-        let cube_index_buf = Rc::new(device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Cubes Index Buffer"),
-                contents: bytemuck::cast_slice(&cube_index_data),
-                usage: wgpu::BufferUsages::INDEX,
-            },
-        ));
+        let cube_index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Cubes Index Buffer"),
+            contents: bytemuck::cast_slice(&cube_index_data),
+            usage: wgpu::BufferUsages::INDEX,
+        });
 
         let (plane_vertex_data, plane_index_data) = create_plane(7);
         let plane_vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -310,8 +306,8 @@ impl Shadow {
                 mx_world: glam::Mat4::IDENTITY,
                 rotation_speed: 0.0,
                 color: wgpu::Color::WHITE,
-                vertex_buf: Rc::new(plane_vertex_buf),
-                index_buf: Rc::new(plane_index_buf),
+                vertex_buf: plane_vertex_buf,
+                index_buf: plane_index_buf,
                 index_format,
                 index_count: plane_index_data.len(),
                 uniform_offset: 0,
@@ -331,8 +327,8 @@ impl Shadow {
                 mx_world,
                 rotation_speed: cube.rotation,
                 color: wgpu::Color::GREEN,
-                vertex_buf: Rc::clone(&cube_vertex_buf),
-                index_buf: Rc::clone(&cube_index_buf),
+                vertex_buf: cube_vertex_buf.clone(),
+                index_buf: cube_index_buf.clone(),
                 index_format,
                 index_count: cube_index_data.len(),
                 uniform_offset: ((i + 1) * uniform_alignment as usize) as _,
@@ -689,10 +685,10 @@ impl Shadow {
 }
 
 impl Example for Shadow {
-    fn resize(&mut self, app_surface: &AppSurface) {
-        let config = &app_surface.config;
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    fn resize(&mut self, ctx: &IASDQContext) {
+        let config = &ctx.config;
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         // update view-projection matrix
         let mx_total = Self::generate_matrix(config.width as f32 / config.height as f32);
         let mx_ref: &[f32; 16] = mx_total.as_ref();
@@ -705,9 +701,9 @@ impl Example for Shadow {
         self.forward_depth = Self::create_depth_texture(config, device);
     }
 
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         // update uniforms
         for entity in self.entities.iter_mut() {
             if entity.rotation_speed != 0.0 {
@@ -792,11 +788,9 @@ impl Example for Shadow {
         }
         encoder.pop_debug_group();
 
-        let frame_view = app_surface.get_current_frame_view(None);
-        if frame_view.is_none() {
+        let Some((frame, view)) = ctx.get_current_frame_view(None) else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
 
         // forward pass
         encoder.push_debug_group("forward rendering pass");

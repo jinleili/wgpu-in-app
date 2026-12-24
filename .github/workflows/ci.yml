@@ -46,3 +46,10 @@ jobs:
         run: |
           set -e
           cargo clippy --target ${{ matrix.target }}
+
+      - name: Test UIKit surface API
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --locked -p app-surface --no-default-features --features mac_catalyst
+          rustup target add aarch64-apple-ios
+          cargo check --locked -p wgpu-in-app --lib --target aarch64-apple-ios

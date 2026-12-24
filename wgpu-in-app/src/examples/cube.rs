@@ -1,7 +1,7 @@
 //! copy from wgpu's example
 
 use super::Example;
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 use bytemuck::{Pod, Zeroable};
 use core::mem::size_of;
 use wgpu::util::DeviceExt;
@@ -94,10 +94,10 @@ pub struct Cube {
 }
 
 impl Cube {
-    pub fn new(app_surface: &AppSurface) -> Self {
-        let config = &app_surface.config;
-        let queue = &app_surface.queue;
-        let device = &app_surface.device;
+    pub fn new(ctx: &IASDQContext) -> Self {
+        let config = &ctx.config;
+        let queue = &ctx.queue;
+        let device = &ctx.device;
         // Create the vertex and index buffers
         let vertex_size = size_of::<Vertex>();
         let (vertex_data, index_data) = create_vertices();
@@ -321,22 +321,20 @@ impl Cube {
 }
 
 impl Example for Cube {
-    fn resize(&mut self, app_surface: &AppSurface) {
-        let config = &app_surface.config;
-        let queue = &app_surface.queue;
+    fn resize(&mut self, ctx: &IASDQContext) {
+        let config = &ctx.config;
+        let queue = &ctx.queue;
         let mx_total = Self::generate_matrix(config.width as f32 / config.height as f32);
         let mx_ref: &[f32; 16] = mx_total.as_ref();
         queue.write_buffer(&self.uniform_buf, 0, bytemuck::cast_slice(mx_ref));
     }
 
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
-        let frame_view = app_surface.get_current_frame_view(None);
-        if frame_view.is_none() {
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
+        let Some((frame, view)) = ctx.get_current_frame_view(None) else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {

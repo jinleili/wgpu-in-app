@@ -1,4 +1,3 @@
-use core::marker::Sync;
 use libc::c_void;
 use objc2::{msg_send, runtime::AnyObject};
 use objc2_core_foundation::{CGFloat, CGRect};
@@ -16,8 +15,27 @@ pub struct IOSViewObj {
     pub callback_to_swift: extern "C" fn(arg: i32),
 }
 
+/// 持有 UIView 指针，只能在 UIKit 主线程使用。
+/// 可将 `ctx` 移交给渲染线程，在那里通过 [`crate::IASDQContext`] 绘制。
+/// ```compile_fail,E0277
+/// fn assert_send<T: Send>() {}
+/// assert_send::<app_surface::AppSurface>();
+/// ```
+///
+/// 创建后不能替换宿主视图。
+/// ```compile_fail,E0616
+/// fn replace_view(surface: &mut app_surface::AppSurface) {
+///     surface.view = std::ptr::null_mut();
+/// }
+/// ```
+///
+/// 读取视图尺寸也需要访问 UIKit，不能跨线程共享引用。
+/// ```compile_fail,E0277
+/// fn assert_sync<T: Sync>() {}
+/// assert_sync::<app_surface::AppSurface>();
+/// ```
 pub struct AppSurface {
-    pub view: *mut AnyObject,
+    view: *mut AnyObject,
     pub scale_factor: f32,
     pub ctx: crate::IASDQContext,
     pub maximum_frames: i32,
@@ -26,20 +44,37 @@ pub struct AppSurface {
     pub library_directory: &'static str,
 }
 
-unsafe impl Sync for AppSurface {}
-
 impl AppSurface {
-    pub fn new(obj: IOSViewObj) -> Self {
+    /// 使用宿主视图的尺寸和缩放比例同步创建渲染表面。
+    ///
+    /// 调用方必须显式承担宿主指针的安全责任。
+    /// ```compile_fail,E0133
+    /// use app_surface::{AppSurface, IOSViewObj};
+    /// fn create(obj: IOSViewObj) -> AppSurface {
+    ///     AppSurface::new(obj)
+    /// }
+    /// ```
+    ///
+    /// # Panics
+    /// 初始化失败时会 panic。如需处理初始化错误，请使用 [`Self::try_new`]。
+    ///
+    /// # Safety
+    /// 必须在 UIKit 主线程创建和访问 UIView。`obj.view` 和 `obj.metal_layer` 必须分别指向
+    /// 有效的 UIView 和 CAMetalLayer，并存活到返回的 AppSurface 及其 surface 引用全部销毁。
+    pub unsafe fn new(obj: IOSViewObj) -> Self {
         // 初始化 Rust 日志。
         _ = env_logger::try_init();
 
-        let scale_factor = crate::normalize_scale_factor(get_scale_factor(obj.view));
+        // SAFETY: 调用方保证当前在主线程，且 view 是存活的 UIView。
+        let scale_factor: CGFloat = unsafe { msg_send![obj.view, contentScaleFactor] };
         let s: CGRect = unsafe { msg_send![obj.view, frame] };
+        let scale_factor = crate::normalize_scale_factor(scale_factor as f32);
         let physical = crate::physical_size_from_logical_size(
             s.size.width as f32,
             s.size.height as f32,
             scale_factor,
         );
+        // SAFETY: 沿用调用方对视图和图层的保证，block_on 在当前主线程轮询。
         let mut surface = futures_lite::future::block_on(unsafe {
             Self::try_new(
                 obj.view,
@@ -64,8 +99,9 @@ impl AppSurface {
     /// 无法创建 surface、获取适配器或创建设备时返回错误。
     ///
     /// # Safety
-    /// 必须在 UIKit 主线程创建、轮询和使用；view/layer 必须分别指向有效的
-    /// UIView/CAMetalLayer，且存活到返回的 AppSurface 及其 surface 引用全部销毁。
+    /// 必须在 UIKit 主线程创建和轮询初始化 future，并在主线程访问 UIView。
+    /// `view` 和 `metal_layer` 必须分别指向有效的 UIView 和 CAMetalLayer，
+    /// 并存活到返回的 AppSurface 及其 surface 引用全部销毁。
     pub async unsafe fn try_new(
         view: *mut AnyObject,
         metal_layer: *mut c_void,
@@ -77,6 +113,7 @@ impl AppSurface {
             backends: wgpu::Backends::METAL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
+        // SAFETY: 调用方保证 metal_layer 指向有效且存活的 CAMetalLayer。
         let surface = unsafe {
             instance
                 .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(metal_layer))
@@ -97,6 +134,7 @@ impl AppSurface {
     }
 
     pub fn get_view_size(&self) -> (u32, u32) {
+        // SAFETY: 构造时要求宿主保持 UIView 存活，私有指针不能由外部替换或跨线程共享。
         let s: CGRect = unsafe { msg_send![self.view, frame] };
         crate::physical_size_from_logical_size(
             s.size.width as f32,
@@ -104,9 +142,4 @@ impl AppSurface {
             self.scale_factor,
         )
     }
-}
-
-fn get_scale_factor(obj: *mut AnyObject) -> f32 {
-    let scale_factor: CGFloat = unsafe { msg_send![obj, contentScaleFactor] };
-    scale_factor as f32
 }

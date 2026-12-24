@@ -1,40 +1,60 @@
-use crate::wgpu_canvas::WgpuCanvas;
-use app_surface::{AppSurface, IOSViewObj};
+use crate::examples::{Example, create_example};
+use crate::wgpu_canvas::create_initial_example;
+use app_surface::{AppSurface, IASDQContext, IOSViewObj};
+use libc::c_void;
 
+// 传给宿主的句柄只持有渲染所需的状态，UIView 指针留在主线程。
+struct RenderCanvas {
+    ctx: IASDQContext,
+    example: Box<dyn Example>,
+}
+
+// C 指针不携带 Rust 的线程约束，在擦除类型前确保画布可以移交渲染线程。
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<RenderCanvas>();
+};
+
+/// # Safety
+/// 宿主必须在 UIKit 主线程调用，提供有效的回调，并遵守 [`AppSurface::new`]
+/// 的生命周期要求。跨线程移交返回的画布时必须同步。
 #[unsafe(no_mangle)]
-pub fn create_wgpu_canvas(ios_obj: IOSViewObj) -> *mut libc::c_void {
+pub unsafe extern "C" fn create_wgpu_canvas(ios_obj: IOSViewObj) -> *mut c_void {
     println!(
         "create_wgpu_canvas, maximum frames: {}",
         ios_obj.maximum_frames
     );
     crate::init_logger();
 
-    let obj = WgpuCanvas::new(AppSurface::new(ios_obj), 0_i32);
-    // 使用 Box 对 Rust 对象进行装箱操作。
-    // 我们无法将 Rust 对象直接传递给外部语言，通过装箱来传递此对象的胖指针
-    let box_obj = Box::new(obj);
-    // into_raw 返回指针的同时，将此对象的内存管理权转交给调用方
-    Box::into_raw(box_obj) as *mut libc::c_void
+    // SAFETY: 宿主保证当前在主线程，且视图和图层在画布存活期间有效。
+    let mut surface = unsafe { AppSurface::new(ios_obj) };
+    let example = create_initial_example(&mut surface, 0);
+    let canvas = RenderCanvas {
+        ctx: surface.ctx,
+        example,
+    };
+    Box::into_raw(Box::new(canvas)).cast()
 }
 
-// #[unsafe(no_mangle)]
-// pub extern "C" fn enter_frame(obj: *mut libc::c_void) {
-// // 将指针转换为其指代的实际 Rust 对象，同时也拿回此对象的内存管理权
-// let mut obj: Box<WgpuCanvas> = unsafe { Box::from_raw(obj as *mut _) };
-//     obj.enter_frame();
-//     // 将 obj 对象的内存管理权重新转交给调用方
-//     Box::into_raw(obj);
-// }
-
+/// 可在渲染线程绘制一帧。
+///
+/// # Safety
+/// 必须独占访问 `create_wgpu_canvas` 返回的有效画布。与同一画布的绘制和切换
+/// 操作须同步串行执行，禁止重入。
 #[unsafe(no_mangle)]
-pub fn enter_frame(obj: *mut libc::c_void) {
-    // 获取到指针指代的 Rust 对象的可变借用
-    let obj = unsafe { &mut *(obj as *mut WgpuCanvas) };
-    obj.enter_frame();
+pub unsafe extern "C" fn enter_frame(obj: *mut c_void) {
+    // SAFETY: 宿主保证画布有效且本次调用独占访问。
+    let canvas = unsafe { &mut *obj.cast::<RenderCanvas>() };
+    canvas.example.enter_frame(&canvas.ctx);
 }
 
+/// 可在渲染线程切换示例。
+///
+/// # Safety
+/// 画布的有效性和独占访问要求与 [`enter_frame`] 相同。
 #[unsafe(no_mangle)]
-pub fn change_example(obj: *mut libc::c_void, idx: i32) {
-    let obj = unsafe { &mut *(obj as *mut WgpuCanvas) };
-    obj.change_example(idx);
+pub unsafe extern "C" fn change_example(obj: *mut c_void, idx: i32) {
+    // SAFETY: 宿主保证画布有效且本次调用独占访问。
+    let canvas = unsafe { &mut *obj.cast::<RenderCanvas>() };
+    canvas.example = create_example(&mut canvas.ctx, idx);
 }

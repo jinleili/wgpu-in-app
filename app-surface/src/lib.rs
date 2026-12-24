@@ -219,6 +219,25 @@ pub trait SurfaceFrame {
         config: &wgpu::SurfaceConfiguration,
         view_format: Option<wgpu::TextureFormat>,
     ) -> Option<(wgpu::SurfaceTexture, wgpu::TextureView)> {
+        IASDQContext::create_current_frame_view(device, surface, config, view_format)
+    }
+}
+
+impl IASDQContext {
+    /// 只用 GPU 上下文获取当前帧，不访问宿主视图。
+    pub fn get_current_frame_view(
+        &self,
+        view_format: Option<wgpu::TextureFormat>,
+    ) -> Option<(wgpu::SurfaceTexture, wgpu::TextureView)> {
+        Self::create_current_frame_view(&self.device, &self.surface, &self.config, view_format)
+    }
+
+    fn create_current_frame_view(
+        device: &wgpu::Device,
+        surface: &wgpu::Surface,
+        config: &wgpu::SurfaceConfiguration,
+        view_format: Option<wgpu::TextureFormat>,
+    ) -> Option<(wgpu::SurfaceTexture, wgpu::TextureView)> {
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -299,7 +318,7 @@ impl SurfaceFrame for AppSurface {
         &self,
         view_format: Option<wgpu::TextureFormat>,
     ) -> Option<(wgpu::SurfaceTexture, wgpu::TextureView)> {
-        self.create_current_frame_view(&self.device, &self.surface, &self.config, view_format)
+        self.ctx.get_current_frame_view(view_format)
     }
 }
 

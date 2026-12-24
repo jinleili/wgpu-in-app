@@ -1,7 +1,7 @@
 //! copy from wgpu's example
 
 use super::{Example, point_gen};
-use app_surface::{AppSurface, SurfaceFrame};
+use app_surface::IASDQContext;
 
 use bytemuck::{Pod, Zeroable};
 use core::{f32::consts, iter, mem};
@@ -92,10 +92,10 @@ pub struct Water {
 }
 
 impl Water {
-    pub fn new(app_surface: &AppSurface) -> Self {
-        let config = &app_surface.config;
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    pub fn new(ctx: &IASDQContext) -> Self {
+        let config = &ctx.config;
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         // Size of one water vertex
         let water_vertex_size = mem::size_of::<point_gen::WaterVertexAttributes>();
 
@@ -648,10 +648,10 @@ impl Water {
 }
 
 impl Example for Water {
-    fn resize(&mut self, app_surface: &AppSurface) {
-        let config = &app_surface.config;
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    fn resize(&mut self, ctx: &IASDQContext) {
+        let config = &ctx.config;
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         if config.width == 0 && config.height == 0 {
             // Stop rendering altogether.
             self.active = None;
@@ -677,9 +677,9 @@ impl Example for Water {
     }
 
     #[allow(clippy::eq_op)]
-    fn enter_frame(&mut self, app_surface: &AppSurface) {
-        let device = &app_surface.device;
-        let queue = &app_surface.queue;
+    fn enter_frame(&mut self, ctx: &IASDQContext) {
+        let device = &ctx.device;
+        let queue = &ctx.queue;
         // Increment frame count regardless of if we draw.
         self.current_frame += 1;
         let back_color = wgpu::Color {
@@ -712,11 +712,9 @@ impl Example for Water {
             label: Some("Main Command Encoder"),
         });
 
-        let frame_view = app_surface.get_current_frame_view(None);
-        if frame_view.is_none() {
+        let Some((frame, view)) = ctx.get_current_frame_view(None) else {
             return;
-        }
-        let (frame, view) = frame_view.unwrap();
+        };
         // First pass: render the reflection.
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
